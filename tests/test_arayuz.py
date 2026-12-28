@@ -5,9 +5,10 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
+from openpyxl import Workbook
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QMessageBox
+from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QInputDialog, QMessageBox
 
 from kelime_testi import arayuz
 from kelime_testi.depo import Depo
@@ -34,7 +35,7 @@ def pencere(monkeypatch):
 
 def test_secmeli_tam_akis(pencere):
     t, depo = pencere.test, pencere.depo
-    QTest.mouseClick(t.o_ana, Qt.MouseButton.LeftButton)  # CSV yükle
+    QTest.mouseClick(t.o_ana, Qt.MouseButton.LeftButton)  # dosya yükle
     assert depo.ozet() == (12, 0)
     QTest.mouseClick(t.o_ana, Qt.MouseButton.LeftButton)  # başla
     ilk = t.soru
@@ -55,7 +56,7 @@ def test_secmeli_tam_akis(pencere):
 
 def test_yazarak_ve_dogru_say(pencere):
     t, depo = pencere.test, pencere.depo
-    pencere.csv_yukle()
+    pencere.dosya_yukle()
     depo.ayar_yaz("bicim", "yazarak")
     t.baslat(t.liste)
     QTest.keyClicks(t.s_yazi, "yanlis1")
@@ -71,8 +72,24 @@ def test_yazarak_ve_dogru_say(pencere):
 
 
 def test_silme(pencere, monkeypatch):
-    pencere.csv_yukle()
+    pencere.dosya_yukle()
     monkeypatch.setattr(pencere, "onayla", lambda s: True)
     pencere.kelimeler.tablo.selectRow(0)
     pencere.kelimeler._sil()
     assert pencere.depo.ozet()[0] == 11
+
+
+def test_excel_sayfa_secimi(pencere, monkeypatch, tmp_path):
+    kitap = Workbook()
+    kitap.active.title = "Ders 1"
+    kitap.active.append(("su", "みず", "水"))
+    kitap.create_sheet("Ders 2").append(("kitap", "ほん", "本"))
+    yol = tmp_path / "kelimeler.xlsx"
+    kitap.save(yol)
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *a: (str(yol), ""))
+    monkeypatch.setattr(QInputDialog, "getItem", lambda *a: ("Ders 2", False))
+    pencere.dosya_yukle()
+    assert pencere.depo.ozet()[0] == 0  # vazgeçildi
+    monkeypatch.setattr(QInputDialog, "getItem", lambda *a: ("Ders 2", True))
+    pencere.dosya_yukle()
+    assert [k.anlam for k in pencere.depo.hepsi()] == ["kitap"]

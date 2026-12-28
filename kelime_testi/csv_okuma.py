@@ -1,8 +1,9 @@
-"""CSV dosyasını okur: kodlamayı, ayırıcıyı, başlığı ve sütunları içeriğe bakarak tahmin eder."""
+"""CSV dosyasını okur; CSV ve Excel satırlarında başlığı ve sütunları içeriğe bakarak tahmin eder."""
 import csv
 import io
 import unicodedata
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 from .japonca import japonca_var, kanji_var, yalniz_kana
@@ -42,10 +43,14 @@ def coz(veri: bytes) -> str:
         return veri.decode("cp1254", errors="replace")
 
 
+def temizle(satirlar: Iterable[Iterable[str]]) -> list[list[str]]:
+    """Hücreleri sadeleştirir, boş satırları atar."""
+    temiz = [[unicodedata.normalize("NFC", h).strip() for h in satir] for satir in satirlar]
+    return [s for s in temiz if any(s)]
+
+
 def _satirlar(metin: str, ayirici: str) -> list[list[str]]:
-    okuyucu = csv.reader(io.StringIO(metin, newline=""), delimiter=ayirici, skipinitialspace=True)
-    satirlar = [[unicodedata.normalize("NFC", h).strip() for h in satir] for satir in okuyucu]
-    return [s for s in satirlar if any(s)]
+    return temizle(csv.reader(io.StringIO(metin, newline=""), delimiter=ayirici, skipinitialspace=True))
 
 
 def _tutarlilik(satirlar: list[list[str]]) -> float:
@@ -59,10 +64,12 @@ def tablo_oku(veri: bytes) -> Tablo:
     if not metin.strip():
         raise ValueError("Dosya boş.")
     if not japonca_var(metin):
-        raise ValueError("Dosyada Japonca karakter bulunamadı.\n\nExcel'den kaydettiysen dosya türü olarak "
-                         "\"CSV UTF-8 (Virgülle ayrılmış)\" seç. Normal \"CSV\" seçeneği Japonca "
-                         "karakterleri soru işaretine çevirir.")
-    satirlar = max((_satirlar(metin, a) for a in AYIRICILAR), key=_tutarlilik)
+        raise ValueError("Dosyada Japonca karakter bulunamadı.\n\nExcel'in normal \"CSV\" seçeneği Japonca "
+                         "karakterleri soru işaretine çevirir. Excel dosyasını (.xlsx) doğrudan yükle.")
+    return tablo_kur(max((_satirlar(metin, a) for a in AYIRICILAR), key=_tutarlilik))
+
+
+def tablo_kur(satirlar: list[list[str]]) -> Tablo:
     genislik = max(len(s) for s in satirlar)
     if genislik < 2:
         raise ValueError("Dosyada en az iki sütun olmalı: Türkçesi ve okunuşu (kana).")
