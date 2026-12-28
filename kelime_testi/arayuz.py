@@ -6,13 +6,14 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
-    QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMainWindow, QMessageBox,
-    QProgressBar, QPushButton, QSpinBox, QStackedWidget, QTableWidget, QTableWidgetItem,
+    QFrame, QGridLayout, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QMainWindow,
+    QMessageBox, QProgressBar, QPushButton, QSpinBox, QStackedWidget, QTableWidget, QTableWidgetItem,
     QTabWidget, QVBoxLayout, QWidget,
 )
 
-from .csv_okuma import Tablo, kayitlar, tablo_oku
+from .csv_okuma import Tablo, kayitlar, tablo_kur, tablo_oku
 from .depo import SON_KUTU, Depo
+from .excel_okuma import excel_mi, sayfalari_oku
 from .japonca import kana_sade
 from .sinav import Oturum, Soru, soru_uret
 
@@ -54,7 +55,7 @@ BICIMLER = [("Çoktan seçmeli", "secmeli"), ("Cevabı yazarak", "yazarak")]
 
 def etiket(metin="", ad="", ortala=False) -> QLabel:
     e = QLabel(metin)
-    e.setTextFormat(Qt.TextFormat.PlainText)  # CSV içeriği HTML olarak yorumlanmasın
+    e.setTextFormat(Qt.TextFormat.PlainText)  # dosya içeriği HTML olarak yorumlanmasın
     e.setObjectName(ad)
     e.setWordWrap(True)
     if ortala:
@@ -82,7 +83,7 @@ class AktarmaPenceresi(QDialog):
     def __init__(self, tablo: Tablo, dosya: str, ust=None):
         super().__init__(ust)
         self.tablo = tablo
-        self.setWindowTitle("CSV yükle")
+        self.setWindowTitle("Dosya yükle")
         self.resize(680, 520)
         duzen = QVBoxLayout(self)
         duzen.addWidget(etiket(dosya, "baslik"))
@@ -193,9 +194,9 @@ class TestSayfasi(QWidget):
         self.o_yanlis.setVisible(False)
         if not toplam:
             self.o_baslik.setText("Kelimelerini yükle")
-            self.o_aciklama.setText("Türkçesi, hiragana/katakana ve kanji sütunları olan bir CSV dosyası seç. "
+            self.o_aciklama.setText("Türkçesi, hiragana/katakana ve kanji sütunları olan bir Excel veya CSV dosyası seç. "
                                     "Günlük testin bu kelimelerden hazırlanır.")
-            self.o_ana.setText("CSV yükle")
+            self.o_ana.setText("Dosya yükle")
         elif kalan:
             tekrar = sum(k.kutu > 0 for k in kalan)
             self.o_baslik.setText("Bugünün testi")
@@ -218,7 +219,7 @@ class TestSayfasi(QWidget):
         if self.liste:
             self.baslat(self.liste)
         else:
-            self.pencere.csv_yukle()
+            self.pencere.dosya_yukle()
 
     # --- soru ekranı ---
     def _soru_kur(self):
@@ -391,7 +392,7 @@ class KelimelerSayfasi(QWidget):
         ust.addWidget(self.ara, 1)
         self.sil_dugme = dugme("Seçilenleri sil", self._sil)
         ust.addWidget(self.sil_dugme)
-        ust.addWidget(dugme("CSV yükle", pencere.csv_yukle, "ana"))
+        ust.addWidget(dugme("Dosya yükle", pencere.dosya_yukle, "ana"))
         d.addLayout(ust)
         self.tablo = QTableWidget(0, 5)
         self.tablo.setHorizontalHeaderLabels(["Türkçesi", "Okunuş", "Kanji", "Seviye", "Sonraki tekrar"])
@@ -510,12 +511,29 @@ class AnaPencere(QMainWindow):
         self.test.ozet_goster()
         self.kelimeler.yenile()
 
-    def csv_yukle(self):
-        yol, _ = QFileDialog.getOpenFileName(self, "CSV dosyası seç", "", "CSV dosyaları (*.csv *.tsv *.txt)")
+    def _sayfa_sec(self, sayfalar: dict[str, list[list[str]]]) -> list[list[str]] | None:
+        """Japonca içeren tek sayfa varsa onu, birden fazlaysa kullanıcının seçtiğini verir."""
+        ad = next(iter(sayfalar))
+        if len(sayfalar) > 1:
+            ad, tamam = QInputDialog.getItem(self, "Sayfa seç", "Hangi sayfa yüklensin?", list(sayfalar), 0, False)
+            if not tamam:
+                return None
+        return sayfalar[ad]
+
+    def dosya_yukle(self):
+        yol, _ = QFileDialog.getOpenFileName(self, "Kelime dosyası seç", "",
+                                             "Kelime dosyaları (*.xlsx *.xlsm *.xls *.csv *.tsv *.txt)")
         if not yol:
             return
         try:
-            tablo = tablo_oku(Path(yol).read_bytes())
+            veri = Path(yol).read_bytes()
+            if excel_mi(veri):
+                satirlar = self._sayfa_sec(sayfalari_oku(veri))
+                if satirlar is None:
+                    return
+                tablo = tablo_kur(satirlar)
+            else:
+                tablo = tablo_oku(veri)
         except (OSError, ValueError) as hata:
             QMessageBox.warning(self, "Dosya okunamadı", str(hata))
             return
